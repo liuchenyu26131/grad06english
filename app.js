@@ -4,6 +4,7 @@
   var catalog = window.COURSE_CATALOG;
   var UNIT_NAMES = ["", "第一单元", "第二单元", "第三单元", "第四单元", "第五单元", "第六单元"];
   var RATE_KEY = "grad06english-playback-rate";
+  var ROTATION_KEY = "grad06english-video-rotations";
   var DOWNLOAD_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M5 21h14"/></svg>';
   var MEDIA_BASE = typeof window.COURSE_MEDIA_BASE === "string" && window.COURSE_MEDIA_BASE
     ? window.COURSE_MEDIA_BASE.replace(/\/+$/, "") + "/"
@@ -12,6 +13,18 @@
   var video = document.getElementById("video");
   var videoStage = document.getElementById("videoStage");
   var videoError = document.getElementById("videoError");
+  var videoControls = document.getElementById("videoControls");
+  var rotateBtn = document.getElementById("rotateBtn");
+  var vcPlay = document.getElementById("vcPlay");
+  var vcSeek = document.getElementById("vcSeek");
+  var vcTime = document.getElementById("vcTime");
+  var vcDuration = document.getElementById("vcDuration");
+  var vcMute = document.getElementById("vcMute");
+  var vcFullscreen = document.getElementById("vcFullscreen");
+  var vcIconPlay = vcPlay.querySelector(".vc-icon-play");
+  var vcIconPause = vcPlay.querySelector(".vc-icon-pause");
+  var vcIconVolume = vcMute.querySelector(".vc-icon-volume");
+  var vcIconMuted = vcMute.querySelector(".vc-icon-muted");
   var unitTabs = document.getElementById("unitTabs");
   var lessonList = document.getElementById("lessonList");
   var currentUnit = document.getElementById("currentUnit");
@@ -47,10 +60,22 @@
     if ([0.75, 1, 1.25].indexOf(parsedRate) >= 0) savedRate = parsedRate;
   } catch (error) {}
 
+  var rotations = {};
+  try {
+    var parsedRotations = JSON.parse(localStorage.getItem(ROTATION_KEY) || "{}");
+    if (parsedRotations && typeof parsedRotations === "object") {
+      items.forEach(function (item) {
+        var angle = Number(parsedRotations[item.id]);
+        if ([90, 180, 270].indexOf(angle) >= 0) rotations[item.id] = angle;
+      });
+    }
+  } catch (error) {}
+
   var state = {
     unit: 0,
     itemId: null,
-    rate: savedRate
+    rate: savedRate,
+    rotation: 0
   };
   var activeDownload = null;
 
@@ -133,11 +158,46 @@
     });
   }
 
-  function configureStage(item) {
-    var ratio = item.width / item.height;
+  function updateRotateButton() {
+    var angle = state.rotation;
+    rotateBtn.dataset.rotation = String(angle);
+    rotateBtn.title = angle
+      ? "当前已旋转 " + angle + "°，点击继续顺时针旋转 90°"
+      : "顺时针旋转视频 90°";
+    rotateBtn.setAttribute("aria-label", rotateBtn.title);
+  }
+
+  function syncCustomControls() {
+    var playing = !video.paused && !video.ended;
+    vcIconPlay.hidden = playing;
+    vcIconPause.hidden = !playing;
+    vcPlay.setAttribute("aria-label", playing ? "暂停" : "播放");
+    vcMute.setAttribute("aria-label", video.muted ? "取消静音" : "静音");
+    vcMute.title = video.muted ? "取消静音" : "静音";
+    vcIconVolume.hidden = video.muted;
+    vcIconMuted.hidden = !video.muted;
+    vcTime.textContent = formatClock(video.currentTime || 0);
+    vcDuration.textContent = formatClock(Number.isFinite(video.duration) ? video.duration : 0);
+    if (Number.isFinite(video.duration) && video.duration > 0) {
+      vcSeek.value = String(Math.round(Math.min(1, video.currentTime / video.duration) * 1000));
+    } else {
+      vcSeek.value = "0";
+    }
+  }
+
+  function configureStage(item, rotation) {
+    var quarterTurn = rotation === 90 || rotation === 270;
+    var displayWidth = quarterTurn ? item.height : item.width;
+    var displayHeight = quarterTurn ? item.width : item.height;
+    var ratio = displayWidth / displayHeight;
     var cap = ratio < 0.9 ? 350 : ratio < 1.2 ? 520 : 760;
-    videoStage.style.setProperty("--ratio", item.width + " / " + item.height);
+    videoStage.style.setProperty("--ratio", displayWidth + " / " + displayHeight);
     videoStage.style.setProperty("--stage-max", cap + "px");
+    videoStage.style.setProperty("--rotation", rotation + "deg");
+    videoStage.dataset.rotation = String(rotation);
+    videoControls.hidden = rotation === 0;
+    video.controls = rotation === 0;
+    updateRotateButton();
   }
 
   function updateHash(item) {
@@ -159,12 +219,31 @@
     }
   }
 
+  function togglePlayback() {
+    if (video.paused || video.ended) playCurrent();
+    else video.pause();
+  }
+
+  function rotateCurrent() {
+    if (!state.itemId) return;
+    var item = itemMap.get(state.itemId);
+    state.rotation = (state.rotation + 90) % 360;
+    if (state.rotation) rotations[state.itemId] = state.rotation;
+    else delete rotations[state.itemId];
+    try {
+      localStorage.setItem(ROTATION_KEY, JSON.stringify(rotations));
+    } catch (error) {}
+    configureStage(item, state.rotation);
+    syncCustomControls();
+  }
+
   function selectItem(item, options) {
     options = options || {};
     var unitChanged = item.unit !== state.unit;
     var sourceChanged = state.itemId !== item.id;
     state.unit = item.unit;
     state.itemId = item.id;
+    state.rotation = rotations[item.id] || 0;
 
     if (unitChanged) {
       markUnitTab();
@@ -178,6 +257,7 @@
     downloadBtn.href = assetUrl(item.file);
     downloadBtn.setAttribute("download", item.id + ".mp4");
     document.title = item.label + " · Unit " + item.unit + " | 六年级上册英语";
+    configureStage(item, state.rotation);
 
     var unit = unitMap.get(item.unit);
     var index = unit.items.findIndex(function (entry) { return entry.id === item.id; });
@@ -187,7 +267,6 @@
     if (sourceChanged) {
       videoError.hidden = true;
       video.pause();
-      configureStage(item);
       video.poster = assetUrl(item.poster);
       video.defaultPlaybackRate = state.rate;
       video.playbackRate = state.rate;
@@ -301,6 +380,37 @@
     button.addEventListener("click", function () { applyRate(parseFloat(button.dataset.rate)); });
   });
 
+  rotateBtn.addEventListener("click", rotateCurrent);
+  vcPlay.addEventListener("click", togglePlayback);
+  video.addEventListener("click", function () {
+    if (state.rotation !== 0) togglePlayback();
+  });
+  vcSeek.addEventListener("input", function () {
+    if (!Number.isFinite(video.duration) || video.duration <= 0) return;
+    video.currentTime = Number(vcSeek.value) / 1000 * video.duration;
+    vcTime.textContent = formatClock(video.currentTime);
+  });
+  vcMute.addEventListener("click", function () {
+    video.muted = !video.muted;
+    syncCustomControls();
+  });
+  vcFullscreen.addEventListener("click", function () {
+    if (document.fullscreenElement === videoStage) {
+      document.exitFullscreen();
+    } else if (videoStage.requestFullscreen) {
+      videoStage.requestFullscreen().catch(function () {
+        if (video.webkitEnterFullscreen) video.webkitEnterFullscreen();
+      });
+    } else if (video.webkitEnterFullscreen) {
+      video.webkitEnterFullscreen();
+    }
+  });
+  document.addEventListener("fullscreenchange", function () {
+    var active = document.fullscreenElement === videoStage;
+    vcFullscreen.title = active ? "退出全屏" : "全屏播放";
+    vcFullscreen.setAttribute("aria-label", vcFullscreen.title);
+  });
+
   document.getElementById("retryBtn").addEventListener("click", function () {
     videoError.hidden = true;
     playState.textContent = "正在重新载入";
@@ -315,20 +425,27 @@
     video.defaultPlaybackRate = state.rate;
     video.playbackRate = state.rate;
     if (video.paused) playState.textContent = "准备播放";
+    syncCustomControls();
   });
   video.addEventListener("playing", function () {
     videoError.hidden = true;
     playState.textContent = "正在播放";
+    syncCustomControls();
   });
   video.addEventListener("waiting", function () {
     playState.textContent = "正在缓冲";
   });
   video.addEventListener("pause", function () {
     if (!video.ended && video.readyState >= 2) playState.textContent = "已暂停";
+    syncCustomControls();
   });
   video.addEventListener("ended", function () {
     playState.textContent = "播放完成";
+    syncCustomControls();
   });
+  video.addEventListener("timeupdate", syncCustomControls);
+  video.addEventListener("durationchange", syncCustomControls);
+  video.addEventListener("volumechange", syncCustomControls);
   video.addEventListener("error", function () {
     if (!video.dataset.itemId) return;
     videoError.hidden = false;
