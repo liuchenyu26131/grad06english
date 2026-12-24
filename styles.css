@@ -344,6 +344,11 @@ a{color:inherit}
   opacity:.38;
   transform:none;
 }
+.action-btn[aria-busy="true"],.lesson-download[aria-busy="true"]{
+  cursor:wait;
+  opacity:.58;
+  pointer-events:none;
+}
 
 .player-toolbar{
   display:flex;

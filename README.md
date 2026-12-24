@@ -6,6 +6,7 @@
 ## 在线访问
 
 - 页面地址：<https://liuchenyu26131.github.io/grad06english/>
+- 单文件部署地址：<https://sps.yy-gp.com/h5kmt/i.html>，上传本项目的 `i.html` 即可。
 - 仓库公开，视频与页面均可直接访问。
 - 六个单元各有 5 条视频：单元单词、A Let's learn、A Let's talk、B Let's learn、B Let's talk。
 
@@ -27,9 +28,11 @@ index.html             页面结构
 styles.css             响应式样式
 app.js                 单元切换、播放、倍速、下载和 URL 定位
 catalog.js             由脚本生成的课程目录
+i.html                 自动生成的单文件部署版，供只支持上传一个 HTML 的静态站点使用
 videos/                30 个 MP4，全部平铺，使用稳定 ASCII 文件名
 posters/               30 张真实视频封面
 tools/build_catalog.py 扫描视频并重新生成 catalog.js
+tools/build_standalone.py 把样式、脚本、目录内嵌到 i.html
 ```
 
 视频文件名规则为 `u01-words.mp4` 至 `u06-b-talk.mp4`。平铺可以避免中文目录、空格和撇号进入 URL。
@@ -41,6 +44,26 @@ tools/build_catalog.py 扫描视频并重新生成 catalog.js
 - 上一课、下一课、单条下载、0.75×、1×、1.25× 跟读速度。
 - 地址栏支持直接定位，例如 `#u03-words`，方便发给学生。
 - 视频加载失败时可直接重新加载；播放速度会记在本机浏览器中。
+
+## 单文件静态站点部署
+
+`sps.yy-gp.com/h5kmt/` 这类静态空间只托管 `i.html`，不会同时托管 `styles.css`、`app.js`、`catalog.js` 和媒体目录。直接上传普通 `index.html` 会出现“只有文字、没有样式”，脚本也不会运行。
+
+为此项目生成独立的 `i.html`：
+
+```powershell
+python tools\build_catalog.py
+python tools\build_standalone.py
+```
+
+`i.html` 具有以下特点：
+
+- CSS、应用脚本和课程目录全部内嵌，不再请求同目录静态资源。
+- 封面、视频和单条下载使用 `https://liuchenyu26131.github.io/grad06english/` 上的媒体文件。
+- 跨域下载通过浏览器读取媒体 Blob 后保存，文件名保持为 `u01-words.mp4` 这类稳定名称。
+- 只需把项目根目录的 `i.html` 上传并覆盖 `https://sps.yy-gp.com/h5kmt/i.html`，不需要在 IIS 上创建其他目录。
+
+修改页面、脚本、样式、视频或封面后，都要依次运行两个生成脚本并重新上传 `i.html`。
 
 ## 更新视频
 
@@ -56,6 +79,7 @@ tools/build_catalog.py 扫描视频并重新生成 catalog.js
 
    ```powershell
    python tools\build_catalog.py
+   python tools\build_standalone.py
    ```
 
 5. 检查本地页面后提交并推送：

@@ -5,6 +5,9 @@
   var UNIT_NAMES = ["", "第一单元", "第二单元", "第三单元", "第四单元", "第五单元", "第六单元"];
   var RATE_KEY = "grad06english-playback-rate";
   var DOWNLOAD_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M5 21h14"/></svg>';
+  var MEDIA_BASE = typeof window.COURSE_MEDIA_BASE === "string" && window.COURSE_MEDIA_BASE
+    ? window.COURSE_MEDIA_BASE.replace(/\/+$/, "") + "/"
+    : "";
 
   var video = document.getElementById("video");
   var videoStage = document.getElementById("videoStage");
@@ -49,6 +52,7 @@
     itemId: null,
     rate: savedRate
   };
+  var activeDownload = null;
 
   document.getElementById("headerUnits").textContent = String(catalog.units.length);
   document.getElementById("headerVideos").textContent = String(items.length);
@@ -72,6 +76,10 @@
 
   function formatSize(bytes) {
     return (bytes / 1024 / 1024).toFixed(1) + " MB";
+  }
+
+  function assetUrl(path) {
+    return MEDIA_BASE ? MEDIA_BASE + path.replace(/^\/+/, "") : path;
   }
 
   function buildUnitTabs() {
@@ -98,12 +106,13 @@
     listUnit.textContent = "Unit " + state.unit;
     listCount.textContent = unit.items.length + " 条";
     lessonList.innerHTML = unit.items.map(function (item, index) {
+      var external = MEDIA_BASE ? ' target="_blank" rel="noopener"' : "";
       return '<li class="lesson-item" data-id="' + item.id + '">' +
         '<button type="button" class="lesson-select" aria-label="播放 ' + item.label + '">' +
         '<span class="lesson-index">' + String(index + 1).padStart(2, "0") + '</span>' +
         '<span class="lesson-copy"><strong>' + item.label + '</strong><small>' + item.subtitle + '</small></span>' +
         '<span class="lesson-time">' + formatClock(item.duration) + '</span></button>' +
-        '<a class="lesson-download" href="' + item.file + '" download="' + item.id + '.mp4" ' +
+        '<a class="lesson-download" href="' + assetUrl(item.file) + '" download="' + item.id + '.mp4"' + external + ' ' +
         'aria-label="下载 ' + item.label + '" title="下载 ' + item.label + '">' + DOWNLOAD_ICON + '</a></li>';
     }).join("");
   }
@@ -166,7 +175,7 @@
     currentUnit.textContent = "Unit " + item.unit + " · " + UNIT_NAMES[item.unit];
     currentTitle.textContent = item.label;
     currentMeta.textContent = formatDuration(item.duration) + " · " + formatSize(item.size) + " · H.264";
-    downloadBtn.href = item.file;
+    downloadBtn.href = assetUrl(item.file);
     downloadBtn.setAttribute("download", item.id + ".mp4");
     document.title = item.label + " · Unit " + item.unit + " | 六年级上册英语";
 
@@ -179,10 +188,10 @@
       videoError.hidden = true;
       video.pause();
       configureStage(item);
-      video.poster = item.poster;
+      video.poster = assetUrl(item.poster);
       video.defaultPlaybackRate = state.rate;
       video.playbackRate = state.rate;
-      video.src = item.file;
+      video.src = assetUrl(item.file);
       video.dataset.itemId = item.id;
       playState.textContent = "正在载入";
       video.load();
@@ -229,14 +238,60 @@
     } catch (error) {}
   }
 
+  function startExternalDownload(item, trigger, event) {
+    if (!MEDIA_BASE) return;
+    event.preventDefault();
+    if (activeDownload) return;
+    activeDownload = trigger;
+    var label = trigger.querySelector("span");
+    var oldLabel = label ? label.textContent : "";
+    trigger.setAttribute("aria-busy", "true");
+    if (label) label.textContent = "下载中…";
+
+    fetch(assetUrl(item.file))
+      .then(function (response) {
+        if (!response.ok) throw new Error("download failed");
+        return response.blob();
+      })
+      .then(function (blob) {
+        var objectUrl = URL.createObjectURL(blob);
+        var link = document.createElement("a");
+        link.href = objectUrl;
+        link.download = item.id + ".mp4";
+        document.body.appendChild(link);
+        link.click();
+        link.remove();
+        setTimeout(function () { URL.revokeObjectURL(objectUrl); }, 60000);
+      })
+      .catch(function () {
+        window.open(assetUrl(item.file), "_blank", "noopener");
+      })
+      .finally(function () {
+        trigger.removeAttribute("aria-busy");
+        if (label) label.textContent = oldLabel;
+        activeDownload = null;
+      });
+  }
+
   unitTabs.addEventListener("click", function (event) {
     var button = event.target.closest(".unit-tab");
     if (button) selectUnit(Number(button.dataset.unit));
   });
 
   lessonList.addEventListener("click", function (event) {
+    var download = event.target.closest(".lesson-download");
+    if (download) {
+      var item = itemMap.get(download.closest(".lesson-item").dataset.id);
+      if (item) startExternalDownload(item, download, event);
+      return;
+    }
     var button = event.target.closest(".lesson-select");
     if (button) selectLesson(button.closest(".lesson-item").dataset.id, true);
+  });
+
+  downloadBtn.addEventListener("click", function (event) {
+    var item = itemMap.get(state.itemId);
+    if (item) startExternalDownload(item, downloadBtn, event);
   });
 
   prevBtn.addEventListener("click", function () { selectRelative(-1); });
