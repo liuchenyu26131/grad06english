@@ -66,6 +66,15 @@ python tools\build_standalone.py
 
 修改页面、脚本、样式、视频或封面后，都要依次运行两个生成脚本并重新上传 `i.html`。
 
+## 缓存与版本哈希
+
+GitHub Pages 对 HTML、CSS、JS 返回 `Cache-Control: max-age=600`，浏览器可能复用 10 分钟内的旧文件；`sps.yy-gp.com` 返回 `Cache-Control: private` 且没有 ETag 或 Last-Modified。因此每次发布都要处理缓存键：
+
+- `tools/build_standalone.py` 会按内容计算哈希，自动把 `index.html` 中的资源改成 `styles.css?v=...`、`app.js?v=...`、`catalog.js?v=...`。
+- 脚本同时输出单文件版的 `standalone cache-busting: i.html?v=...`。上传 `i.html` 后，用这个带 `?v=` 的完整地址访问，可绕过旧 HTML 缓存。
+- 如果 GitHub Pages 的首页 HTML 仍在 10 分钟缓存期内，可在首页地址后追加本次提交号，例如 `?v=2e1da12`，或等待缓存过期。
+- 不要把版本参数写死成日期；样式、脚本或目录内容一变，内容哈希就会自动变化。
+
 ## 更新视频
 
 1. 将新视频编码为 H.264 + AAC 的 MP4，保持单文件小于 100 MB。
