@@ -482,6 +482,31 @@ a{color:inherit}
   background:var(--teal-soft);
   color:var(--teal-deep);
 }
+.stage-rotate{
+  position:absolute;
+  top:max(10px,env(safe-area-inset-top));
+  right:max(10px,env(safe-area-inset-right));
+  z-index:3;
+  height:34px;
+  padding:0 11px;
+  border-color:rgba(255,255,255,.3);
+  background:rgba(7,19,21,.82);
+  color:#fff;
+  box-shadow:0 4px 12px rgba(0,0,0,.24);
+  backdrop-filter:blur(8px);
+  -webkit-backdrop-filter:blur(8px);
+  touch-action:manipulation;
+}
+.stage-rotate:hover{
+  border-color:var(--sun);
+  background:rgba(7,19,21,.94);
+  color:#fff;
+}
+.stage-rotate:not([data-rotation="0"]){
+  border-color:#65d2c8;
+  background:rgba(15,98,95,.94);
+  color:#fff;
+}
 .play-state{
   color:var(--muted);
   font-size:12px;
@@ -611,7 +636,7 @@ a{color:inherit}
 }
 
 .unit-tab:focus-visible,.action-btn:focus-visible,.speed-control button:focus-visible,
-.lesson-select:focus-visible,.lesson-download:focus-visible,.video-error button:focus-visible,
+.rotate-btn:focus-visible,.lesson-select:focus-visible,.lesson-download:focus-visible,.video-error button:focus-visible,
 .skip-link:focus-visible{
   outline:3px solid #f0a33a;
   outline-offset:2px;
