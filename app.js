@@ -1,0 +1,292 @@
+(function () {
+  "use strict";
+
+  var catalog = window.COURSE_CATALOG;
+  var UNIT_NAMES = ["", "第一单元", "第二单元", "第三单元", "第四单元", "第五单元", "第六单元"];
+  var RATE_KEY = "grad06english-playback-rate";
+  var DOWNLOAD_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M5 21h14"/></svg>';
+
+  var video = document.getElementById("video");
+  var videoStage = document.getElementById("videoStage");
+  var videoError = document.getElementById("videoError");
+  var unitTabs = document.getElementById("unitTabs");
+  var lessonList = document.getElementById("lessonList");
+  var currentUnit = document.getElementById("currentUnit");
+  var currentTitle = document.getElementById("currentTitle");
+  var currentMeta = document.getElementById("currentMeta");
+  var listUnit = document.getElementById("listUnit");
+  var listCount = document.getElementById("listCount");
+  var prevBtn = document.getElementById("prevBtn");
+  var nextBtn = document.getElementById("nextBtn");
+  var downloadBtn = document.getElementById("downloadBtn");
+  var playState = document.getElementById("playState");
+  var rateButtons = Array.prototype.slice.call(document.querySelectorAll("[data-rate]"));
+
+  if (!catalog || !Array.isArray(catalog.units)) {
+    playState.textContent = "课程目录加载失败";
+    return;
+  }
+
+  var items = [];
+  var itemMap = new Map();
+  var unitMap = new Map();
+  catalog.units.forEach(function (unit) {
+    unitMap.set(unit.number, unit);
+    unit.items.forEach(function (item) {
+      items.push(item);
+      itemMap.set(item.id, item);
+    });
+  });
+
+  var savedRate = 1;
+  try {
+    var parsedRate = parseFloat(localStorage.getItem(RATE_KEY));
+    if ([0.75, 1, 1.25].indexOf(parsedRate) >= 0) savedRate = parsedRate;
+  } catch (error) {}
+
+  var state = {
+    unit: 0,
+    itemId: null,
+    rate: savedRate
+  };
+
+  document.getElementById("headerUnits").textContent = String(catalog.units.length);
+  document.getElementById("headerVideos").textContent = String(items.length);
+  document.getElementById("footerSummary").textContent =
+    catalog.units.length + " 个单元 · " + items.length + " 条跟读视频";
+
+  function formatClock(seconds) {
+    var whole = Math.max(0, Math.round(seconds));
+    var minutes = Math.floor(whole / 60);
+    var rest = whole % 60;
+    return minutes + ":" + String(rest).padStart(2, "0");
+  }
+
+  function formatDuration(seconds) {
+    var whole = Math.max(0, Math.round(seconds));
+    if (whole < 60) return whole + " 秒";
+    var minutes = Math.floor(whole / 60);
+    var rest = whole % 60;
+    return rest ? minutes + " 分 " + rest + " 秒" : minutes + " 分钟";
+  }
+
+  function formatSize(bytes) {
+    return (bytes / 1024 / 1024).toFixed(1) + " MB";
+  }
+
+  function buildUnitTabs() {
+    unitTabs.innerHTML = catalog.units.map(function (unit) {
+      return '<button type="button" class="unit-tab" data-unit="' + unit.number +
+        '" aria-pressed="false"><span class="unit-number">' +
+        String(unit.number).padStart(2, "0") + '</span><span class="unit-name">' +
+        UNIT_NAMES[unit.number] + '</span></button>';
+    }).join("");
+  }
+
+  function markUnitTab() {
+    unitTabs.querySelectorAll(".unit-tab").forEach(function (button) {
+      var active = button.dataset.unit === String(state.unit);
+      button.setAttribute("aria-pressed", active ? "true" : "false");
+      if (active && window.matchMedia("(max-width: 640px)").matches) {
+        button.scrollIntoView({ behavior: "smooth", block: "nearest", inline: "center" });
+      }
+    });
+  }
+
+  function renderLessons() {
+    var unit = unitMap.get(state.unit);
+    listUnit.textContent = "Unit " + state.unit;
+    listCount.textContent = unit.items.length + " 条";
+    lessonList.innerHTML = unit.items.map(function (item, index) {
+      return '<li class="lesson-item" data-id="' + item.id + '">' +
+        '<button type="button" class="lesson-select" aria-label="播放 ' + item.label + '">' +
+        '<span class="lesson-index">' + String(index + 1).padStart(2, "0") + '</span>' +
+        '<span class="lesson-copy"><strong>' + item.label + '</strong><small>' + item.subtitle + '</small></span>' +
+        '<span class="lesson-time">' + formatClock(item.duration) + '</span></button>' +
+        '<a class="lesson-download" href="' + item.file + '" download="' + item.id + '.mp4" ' +
+        'aria-label="下载 ' + item.label + '" title="下载 ' + item.label + '">' + DOWNLOAD_ICON + '</a></li>';
+    }).join("");
+  }
+
+  function markActiveLesson() {
+    lessonList.querySelectorAll(".lesson-item").forEach(function (row) {
+      var active = row.dataset.id === state.itemId;
+      row.classList.toggle("active", active);
+      var button = row.querySelector(".lesson-select");
+      if (active) button.setAttribute("aria-current", "true");
+      else button.removeAttribute("aria-current");
+    });
+  }
+
+  function markRateButtons() {
+    rateButtons.forEach(function (button) {
+      button.setAttribute("aria-pressed", parseFloat(button.dataset.rate) === state.rate ? "true" : "false");
+    });
+  }
+
+  function configureStage(item) {
+    var ratio = item.width / item.height;
+    var cap = ratio < 0.9 ? 350 : ratio < 1.2 ? 520 : 760;
+    videoStage.style.setProperty("--ratio", item.width + " / " + item.height);
+    videoStage.style.setProperty("--stage-max", cap + "px");
+  }
+
+  function updateHash(item) {
+    var nextHash = "#" + item.id;
+    if (location.hash === nextHash) return;
+    try {
+      history.replaceState(null, "", nextHash);
+    } catch (error) {
+      location.hash = item.id;
+    }
+  }
+
+  function playCurrent() {
+    var promise = video.play();
+    if (promise && typeof promise.catch === "function") {
+      promise.catch(function () {
+        playState.textContent = "点击播放按钮开始";
+      });
+    }
+  }
+
+  function selectItem(item, options) {
+    options = options || {};
+    var unitChanged = item.unit !== state.unit;
+    var sourceChanged = state.itemId !== item.id;
+    state.unit = item.unit;
+    state.itemId = item.id;
+
+    if (unitChanged) {
+      markUnitTab();
+      renderLessons();
+    }
+    markActiveLesson();
+
+    currentUnit.textContent = "Unit " + item.unit + " · " + UNIT_NAMES[item.unit];
+    currentTitle.textContent = item.label;
+    currentMeta.textContent = formatDuration(item.duration) + " · " + formatSize(item.size) + " · H.264";
+    downloadBtn.href = item.file;
+    downloadBtn.setAttribute("download", item.id + ".mp4");
+    document.title = item.label + " · Unit " + item.unit + " | 六年级上册英语";
+
+    var unit = unitMap.get(item.unit);
+    var index = unit.items.findIndex(function (entry) { return entry.id === item.id; });
+    prevBtn.disabled = index <= 0;
+    nextBtn.disabled = index >= unit.items.length - 1;
+
+    if (sourceChanged) {
+      videoError.hidden = true;
+      video.pause();
+      configureStage(item);
+      video.poster = item.poster;
+      video.defaultPlaybackRate = state.rate;
+      video.playbackRate = state.rate;
+      video.src = item.file;
+      video.dataset.itemId = item.id;
+      playState.textContent = "正在载入";
+      video.load();
+    }
+
+    if (options.updateHash !== false) updateHash(item);
+    if (options.autoplay) playCurrent();
+  }
+
+  function selectLesson(itemId, autoplay) {
+    var item = itemMap.get(itemId);
+    if (!item) return;
+    if (item.id === state.itemId) {
+      if (autoplay) playCurrent();
+      return;
+    }
+    selectItem(item, { autoplay: autoplay });
+    if (autoplay && window.matchMedia("(max-width: 980px)").matches) {
+      document.querySelector(".player-card").scrollIntoView({ behavior: "smooth", block: "start" });
+    }
+  }
+
+  function selectRelative(delta) {
+    var unit = unitMap.get(state.unit);
+    var index = unit.items.findIndex(function (entry) { return entry.id === state.itemId; });
+    var item = unit.items[index + delta];
+    if (item) selectItem(item, { autoplay: true });
+  }
+
+  function selectUnit(unitNumber) {
+    var unit = unitMap.get(unitNumber);
+    if (!unit) return;
+    if (unitNumber === state.unit) return;
+    selectItem(unit.items[0], { autoplay: false });
+  }
+
+  function applyRate(rate) {
+    state.rate = rate;
+    video.defaultPlaybackRate = rate;
+    video.playbackRate = rate;
+    markRateButtons();
+    try {
+      localStorage.setItem(RATE_KEY, String(rate));
+    } catch (error) {}
+  }
+
+  unitTabs.addEventListener("click", function (event) {
+    var button = event.target.closest(".unit-tab");
+    if (button) selectUnit(Number(button.dataset.unit));
+  });
+
+  lessonList.addEventListener("click", function (event) {
+    var button = event.target.closest(".lesson-select");
+    if (button) selectLesson(button.closest(".lesson-item").dataset.id, true);
+  });
+
+  prevBtn.addEventListener("click", function () { selectRelative(-1); });
+  nextBtn.addEventListener("click", function () { selectRelative(1); });
+
+  rateButtons.forEach(function (button) {
+    button.addEventListener("click", function () { applyRate(parseFloat(button.dataset.rate)); });
+  });
+
+  document.getElementById("retryBtn").addEventListener("click", function () {
+    videoError.hidden = true;
+    playState.textContent = "正在重新载入";
+    video.load();
+    playCurrent();
+  });
+
+  video.addEventListener("loadstart", function () {
+    videoError.hidden = true;
+  });
+  video.addEventListener("loadedmetadata", function () {
+    video.defaultPlaybackRate = state.rate;
+    video.playbackRate = state.rate;
+    if (video.paused) playState.textContent = "准备播放";
+  });
+  video.addEventListener("playing", function () {
+    videoError.hidden = true;
+    playState.textContent = "正在播放";
+  });
+  video.addEventListener("waiting", function () {
+    playState.textContent = "正在缓冲";
+  });
+  video.addEventListener("pause", function () {
+    if (!video.ended && video.readyState >= 2) playState.textContent = "已暂停";
+  });
+  video.addEventListener("ended", function () {
+    playState.textContent = "播放完成";
+  });
+  video.addEventListener("error", function () {
+    if (!video.dataset.itemId) return;
+    videoError.hidden = false;
+    playState.textContent = "加载失败";
+  });
+
+  window.addEventListener("hashchange", function () {
+    var item = itemMap.get(location.hash.slice(1));
+    if (item && item.id !== state.itemId) selectItem(item, { autoplay: false, updateHash: false });
+  });
+
+  buildUnitTabs();
+  markRateButtons();
+  var initialItem = itemMap.get(location.hash.slice(1)) || unitMap.get(1).items[0];
+  selectItem(initialItem, { autoplay: false });
+})();
